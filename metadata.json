@@ -1,0 +1,7 @@
+{
+  "name": "NxtWave Onboarding Agent",
+  "description": "A conversational voice agent named Maya to guide new NxtWave students through the post-down-payment onboarding process, from payment options to KYC readiness.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
