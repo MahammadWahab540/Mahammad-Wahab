@@ -1,4 +1,3 @@
-// Fix: Removed LiveSession as it is not an exported member.
 import { GoogleGenAI, Modality } from "@google/genai";
 import type { LiveCallbacks } from "@google/genai";
 
@@ -9,54 +8,29 @@ if (!process.env.API_KEY) {
 
 const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
 
-export async function generateTextResponse(prompt: string): Promise<string> {
-  try {
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: prompt,
-    });
-    return response.text;
-  } catch (error) {
-    console.error("Error generating text response:", error);
-    return "I'm sorry, I encountered an error. Could you please repeat that?";
-  }
-}
-
-export async function generateSpeech(text: string): Promise<string | null> {
-  try {
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash-preview-tts",
-      contents: [{ parts: [{ text }] }],
-      config: {
-        responseModalities: [Modality.AUDIO],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName: 'Kore' },
-          },
-        },
-      },
-    });
-    
-    const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-    if (base64Audio) {
-      return base64Audio;
-    }
-    return null;
-  } catch (error) {
-    console.error("Error generating speech:", error);
-    return null;
-  }
-}
-
-// Fix: Let TypeScript infer the return type as LiveSession is not exported.
-export async function connectToLive(callbacks: LiveCallbacks) {
+/**
+ * Connects to a Gemini Live API session for real-time, low-latency conversation.
+ * @param callbacks - The callback functions to handle session events (open, message, error, close).
+ * @param config - Configuration for the live session, including system instructions and tools.
+ * @returns A promise that resolves to the live session object.
+ */
+export async function connectToLive(
+  callbacks: LiveCallbacks,
+  config: { systemInstruction: string; tools: any[] }
+) {
   try {
     const sessionPromise = ai.live.connect({
       model: 'gemini-2.5-flash-native-audio-preview-09-2025',
       callbacks: callbacks,
       config: {
         responseModalities: [Modality.AUDIO],
+        speechConfig: {
+            voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } },
+        },
         inputAudioTranscription: {},
+        outputAudioTranscription: {},
+        systemInstruction: config.systemInstruction,
+        tools: config.tools,
       },
     });
     return sessionPromise;
@@ -77,7 +51,6 @@ export function decode(base64: string): Uint8Array {
   return bytes;
 }
 
-// Fix: Added encode function as per Gemini API guidelines for robust audio data handling.
 export function encode(bytes: Uint8Array): string {
   let binary = '';
   const len = bytes.byteLength;
@@ -87,7 +60,6 @@ export function encode(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-// Fix: Updated decodeAudioData to match Gemini API guidelines for robust audio processing.
 export async function decodeAudioData(
   data: Uint8Array,
   ctx: AudioContext,

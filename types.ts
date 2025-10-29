@@ -1,3 +1,14 @@
+import type React from 'react';
+
+// FIX: Add global JSX declaration for 'dotlottie-wc' to resolve TypeScript issue.
+declare global {
+    namespace JSX {
+        interface IntrinsicElements {
+            'dotlottie-wc': React.DetailedHTMLProps<React.HTMLAttributes<HTMLElement> & { src: string; autoplay?: boolean; loop?: boolean; style?: React.CSSProperties }, HTMLElement>;
+        }
+    }
+}
+
 export enum Stage {
   LOGIN = 'LOGIN',
   GREETING = 'GREETING',
@@ -17,6 +28,9 @@ export interface StageConfig {
   progress: number;
   narrative: string | ((name: string) => string);
   validationPrompt?: string;
+  prompt?: string;
+  cta?: string;
+  colorOverride?: string;
 }
 
 export enum MessageRole {
