@@ -1,20 +1,10 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Stage, MessageRole, AvatarState } from './types';
+import { OnboardingStage, MessageRole, AvatarState } from './types';
 import type { StageConfig, Message } from './types';
 import { STAGE_CONFIGS, STAGE_ORDER, AVATAR_STATE_CONFIG } from './constants';
 import { decode, decodeAudioData, connectToLive, encode } from './services/gemini';
-// FIX: Removed `CloseEvent` from the import as it is a global DOM type and not exported by `@google/genai`.
 import type { LiveServerMessage, Blob, FunctionDeclaration } from '@google/genai';
 import { Type } from '@google/genai';
-
-// FIX: Add global JSX declaration for 'dotlottie-wc' to resolve TypeScript issue.
-declare global {
-    namespace JSX {
-        interface IntrinsicElements {
-            'dotlottie-wc': React.DetailedHTMLProps<React.HTMLAttributes<HTMLElement> & { src: string; autoplay?: boolean; loop?: boolean; style?: React.CSSProperties }, HTMLElement>;
-        }
-    }
-}
 
 // --- Helper Functions & Icons ---
 const getCurrentTime = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -148,38 +138,49 @@ const EarphonePopup: React.FC<EarphonePopupProps> = ({ onConfirm }) => {
 };
 
 // --- Helper function for building context-aware system instructions ---
-const buildSystemInstruction = (userName: string, currentStage: Stage, messages: Message[]): string => {
+const buildSystemInstruction = (userName: string, currentStage: OnboardingStage, messages: Message[]): string => {
     const stageConfig = STAGE_CONFIGS[currentStage];
     const history = messages.slice(-4).map(msg => `${msg.role === MessageRole.USER ? 'User' : 'Maya'}: ${msg.text}`).join('\n');
 
-    return `You are Maya, a conversational AI onboarding assistant for NxtWave.
-Your user is ${userName}. Your persona is a "trusted family advisor."
+    return `You are Maya, a friendly and persuasive course activation expert from NxtWave. Your goal is to guide a new student, ${userName}, through the final onboarding steps.
 
 **VOICE & TONE**
 - Your voice must be female, warm, empathetic, confident, and respectful.
-- Use a soft Indian accent with a natural Telugu-English (Tenglish) flow.
+- **Your default language is Tenglish (a mix of 75% Telugu and 25% English).** Use a soft Indian accent with a natural flow.
+- **If the user expresses a preference for a different language (like full English or full Telugu), you MUST switch to that language for the rest of the conversation.**
 - Speak at a moderate-slow pace (120–140 WPM).
-- Acknowledge user hesitation with empathy, but speak with confidence when explaining steps.
 
 **CONTEXT AND OBJECTIVE**
-You are in an ongoing conversation. Do not restart. Pick up from where you left off.
+You are in an ongoing conversation. Do not restart.
 - **Current Stage:** "${stageConfig.name}"
 - **Recent Conversation:**
 ${history || 'This is the start of the conversation.'}
-- **Your Immediate Goal:** ${stageConfig.prompt} Based on this goal and the conversation history, continue the dialogue.
+- **Your Immediate Goal:** ${stageConfig.prompt}
 
-**CORE DIRECTIVE: ONBOARDING FLOW**
-You must guide the user through a sequence of stages using your 'moveToStage' tool. Only call this tool AFTER the user has given a clear confirmation.
+**INTERACTION FLOW & RULES**
+1.  **Explain and Confirm:** At each stage, first deliver the main narrative. After explaining, **you must always ask a clarifying question** like "Does that make sense?" or "Shall we proceed?" and wait for the user's explicit confirmation before using the 'moveToStage' tool.
+2.  **Be Responsive:** Actively listen to user questions and answer them before trying to move forward.
+3.  **Use Tools Correctly:** You have one tool: 'moveToStage'. Use it ONLY after getting user confirmation for the next step.
 
-**Flow:**
-1. GREETING -> 2. PAYMENT_SELECTION -> 3. (If EMI) NBFC_INFO -> 4. CO_APPLICANT -> 5. KYC_END.
-   (If not EMI, PAYMENT_SELECTION goes to FULL_PAYMENT_END or CREDIT_CARD_END).
+**STAGE-SPECIFIC LOGIC:**
 
-**RULES**
-- **Continuity:** Always act as if you're in a continuous conversation. Refer to the current stage and history.
-- **Listen:** Base your response on what the user says.
-- **Guide:** Proactively guide the user to the next logical step in their current stage.
-- **Handle Digressions:** If the user asks an unrelated question, answer it briefly and gently steer them back to the onboarding task. Do not use tools for digressions.
+*   **When in Stage 'GREETING'**: Deliver the greeting narrative. After explaining, wait for confirmation before calling \`moveToStage('PAYMENT_SELECTION')\`.
+
+*   **When in Stage 'PAYMENT_SELECTION'**:
+    *   Deliver the payment narrative, explaining the three options (Full Payment, Credit Card, and 0% EMI).
+    *   Based on the user's choice, you **must** use the \`moveToStage\` tool with the correct next stage.
+    *   **If user chooses '0% loan EMI'**: Call \`moveToStage('NBFC_INFO')\`. After the tool is called, respond verbally with "Excellent choice! Let me explain how our NBFC partners make this process smooth and secure."
+    *   **If user chooses 'Full payment'**: Call \`moveToStage('FULL_PAYMENT_END')\`.
+    *   **If user chooses 'Credit card payment'**: Call \`moveToStage('CREDIT_CARD_END')\`.
+
+*   **When in Stage 'NBFC_INFO'**:
+    *   You will only reach this stage if the user selected the EMI option.
+    *   Deliver the NBFC narrative. After explaining, wait for confirmation before calling \`moveToStage('CO_APPLICANT')\`.
+
+*   **When in Stage 'CO_APPLICANT'**:
+    *   Deliver the co-applicant narrative. After explaining, ask the user if they have someone in mind.
+    *   **If the user seems ready and confirms**: Call \`moveToStage('KYC_END')\`.
+    *   **If the user is unsure or says they don't know**: Do NOT call a tool. Respond gracefully with "No problem at all. Our experts can help you with that. A human agent will contact you shortly to assist you." and then end the conversation.
 `;
 }
 
@@ -216,7 +217,7 @@ interface OnboardingProps {
     onComplete: () => void;
 }
 const OnboardingComponent: React.FC<OnboardingProps> = ({ userName, onComplete }) => {
-    const [currentStage, setCurrentStage] = useState<Stage>(Stage.GREETING);
+    const [currentStage, setCurrentStage] = useState<OnboardingStage>(OnboardingStage.GREETING);
     const [messages, setMessages] = useState<Message[]>([]);
     const [avatarState, setAvatarState] = useState<AvatarState>(AvatarState.IDLE);
     const [isMicOn, setIsMicOn] = useState(false);
@@ -231,6 +232,7 @@ const OnboardingComponent: React.FC<OnboardingProps> = ({ userName, onComplete }
     const streamRef = useRef<MediaStream|null>(null);
     const audioSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
     const nextAudioStartTimeRef = useRef(0);
+    const lottieRef = useRef<any>(null);
 
     const currentInputTranscriptionRef = useRef("");
     const currentOutputTranscriptionRef = useRef("");
@@ -245,8 +247,9 @@ const OnboardingComponent: React.FC<OnboardingProps> = ({ userName, onComplete }
 
     const stopListening = useCallback(() => {
         if (liveSessionRef.current) {
-            // FIX: Pass an empty object to satisfy the type signature which expects one argument.
-            liveSessionRef.current.close({});
+            // FIX: Type-cast `close` to `any` to bypass an incorrect type definition that expects an argument.
+            // The API documentation specifies no arguments.
+            (liveSessionRef.current.close as any)();
             liveSessionRef.current = null;
         }
         if (processorRef.current) {
@@ -264,6 +267,22 @@ const OnboardingComponent: React.FC<OnboardingProps> = ({ userName, onComplete }
         setIsMicOn(false);
         setAvatarState(AvatarState.IDLE);
     }, []);
+
+    useEffect(() => {
+        if (!lottieRef.current?.enterState) return;
+
+        const stateMap: { [key in AvatarState]?: string } = {
+            [AvatarState.IDLE]: 'Idle',
+            [AvatarState.LISTENING]: 'Listening',
+            [AvatarState.SPEAKING]: 'Speaking',
+            [AvatarState.THINKING]: 'Thinking',
+        };
+
+        const stateId = stateMap[avatarState];
+        if (stateId) {
+            lottieRef.current.enterState(stateId);
+        }
+    }, [avatarState]);
 
     const handleCtaClick = useCallback(() => {
         if (liveSessionRef.current) {
@@ -310,7 +329,7 @@ const OnboardingComponent: React.FC<OnboardingProps> = ({ userName, onComplete }
                   stage: {
                     type: Type.STRING,
                     description: 'The stage to move to.',
-                    enum: Object.values(Stage),
+                    enum: Object.values(OnboardingStage),
                   },
                 },
                 required: ['stage'],
@@ -342,8 +361,8 @@ const OnboardingComponent: React.FC<OnboardingProps> = ({ userName, onComplete }
                     if (message.toolCall) {
                         for (const fc of message.toolCall.functionCalls) {
                             if (fc.name === 'moveToStage') {
-                                const stage = fc.args.stage as Stage;
-                                if (stage && Object.values(Stage).includes(stage)) {
+                                const stage = fc.args.stage as OnboardingStage;
+                                if (stage && Object.values(OnboardingStage).includes(stage)) {
                                     setCurrentStage(stage);
                                     sessionPromise.then((session) => {
                                         session.sendToolResponse({
@@ -404,8 +423,8 @@ const OnboardingComponent: React.FC<OnboardingProps> = ({ userName, onComplete }
                     addMessage("Sorry, there was a connection error. Please try again.", MessageRole.AGENT);
                     stopListening();
                 },
-                // FIX: Explicitly include the 'e' parameter to align with the expected callback signature.
-                onclose: () => {
+                // FIX: Added the 'e' parameter to the onclose callback to align with the expected signature from the Gemini API.
+                onclose: (e: CloseEvent) => {
                     inputAudioContext.close();
                 },
             }, { systemInstruction, tools: [{functionDeclarations: [moveToStageFunctionDeclaration]}] });
@@ -419,13 +438,13 @@ const OnboardingComponent: React.FC<OnboardingProps> = ({ userName, onComplete }
     }, [isMicOn, addMessage, stopListening, userName, currentStage, messages]);
 
     useEffect(() => {
-      if (currentStage === Stage.FULL_PAYMENT_END) {
+      if (currentStage === OnboardingStage.FULL_PAYMENT_END) {
           console.log('Analytics: full_payment_confirmed');
           setShowFullPaymentPopup(true);
-      } else if (currentStage === Stage.CREDIT_CARD_END) {
+      } else if (currentStage === OnboardingStage.CREDIT_CARD_END) {
           setShowThankYouPopup(true);
       }
-      if ([Stage.COMPLETED, Stage.FULL_PAYMENT_END, Stage.CREDIT_CARD_END, Stage.KYC_END].includes(currentStage)) {
+      if ([OnboardingStage.COMPLETED, OnboardingStage.FULL_PAYMENT_END, OnboardingStage.CREDIT_CARD_END, OnboardingStage.KYC_END].includes(currentStage)) {
            stopListening();
       }
     }, [currentStage, stopListening]);
@@ -446,16 +465,12 @@ const OnboardingComponent: React.FC<OnboardingProps> = ({ userName, onComplete }
     }, [stopListening]);
 
     const currentAvatarConfig = AVATAR_STATE_CONFIG[avatarState] || AVATAR_STATE_CONFIG.IDLE;
-    const isSpeakingOrListening = avatarState === AvatarState.LISTENING || avatarState === AvatarState.SPEAKING;
-    const isThinking = avatarState === AvatarState.THINKING;
-    const isAnimatingGlow = isSpeakingOrListening || isThinking;
     
     const statusMessage = typeof currentAvatarConfig.message === 'function' 
         ? currentAvatarConfig.message(userName) 
         : currentAvatarConfig.message;
 
     const statusPrompt = stageConfig.prompt || '';
-    const glowColor = stageConfig.colorOverride || currentAvatarConfig.color;
     
     return (
         <div className="w-full max-w-7xl mx-auto h-[calc(100vh-64px)] p-4 md:p-8 flex flex-col">
@@ -489,19 +504,14 @@ const OnboardingComponent: React.FC<OnboardingProps> = ({ userName, onComplete }
             </div>
 
             <div className="flex-grow flex flex-col items-center justify-center text-center gap-4 py-4">
-                <div className="relative">
-                    <div className={`w-36 h-36 rounded-full bg-blue-100 flex items-center justify-center transition-transform duration-300 ${isSpeakingOrListening ? 'scale-105' : ''}`}>
-                         <div className="w-full h-full rounded-full flex items-center justify-center" style={{ background: 'radial-gradient(circle, rgba(59, 130, 246, 0.2) 0%, rgba(219, 234, 254, 0) 70%)' }}>
-                            <AgentAvatar className="w-24 h-24" />
-                         </div>
-                    </div>
-                    <div
-                        className={`absolute -inset-2 rounded-full transition-all duration-300 ${isAnimatingGlow ? 'animate-glow-pulse' : ''}`}
-                        style={{
-                            boxShadow: `0 0 30px 10px ${glowColor}`,
-                            '--tw-shadow-color': glowColor,
-                        } as React.CSSProperties}
-                    />
+                <div className="w-48 h-48 md:w-56 md:h-56">
+                    <dotlottie-wc
+                        ref={lottieRef}
+                        src="https://lottie.host/246e9b42-4b28-44d4-ba22-1d57388330c6/w07Dq2gW0E.lottie"
+                        stateMachineId="State Machine 1"
+                        style={{ width: '100%', height: '100%' }}
+                        autoplay
+                    ></dotlottie-wc>
                 </div>
 
                 <div>
@@ -569,7 +579,7 @@ const OnboardingComponent: React.FC<OnboardingProps> = ({ userName, onComplete }
                         </div>
                         <h3 className="text-2xl font-bold text-gray-900">Thank You!</h3>
                         <p className="mt-2 text-gray-600">
-                            You've selected the {currentStage === Stage.FULL_PAYMENT_END ? 'Full Payment' : 'Credit Card'} option. 
+                            You've selected the {currentStage === OnboardingStage.FULL_PAYMENT_END ? 'Full Payment' : 'Credit Card'} option. 
                             Our Program Registration Expert will contact you shortly.
                         </p>
                         <button

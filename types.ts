@@ -1,15 +1,4 @@
-import type React from 'react';
-
-// FIX: Add global JSX declaration for 'dotlottie-wc' to resolve TypeScript issue.
-declare global {
-    namespace JSX {
-        interface IntrinsicElements {
-            'dotlottie-wc': React.DetailedHTMLProps<React.HTMLAttributes<HTMLElement> & { src: string; autoplay?: boolean; loop?: boolean; style?: React.CSSProperties }, HTMLElement>;
-        }
-    }
-}
-
-export enum Stage {
+export enum OnboardingStage {
   LOGIN = 'LOGIN',
   GREETING = 'GREETING',
   PAYMENT_SELECTION = 'PAYMENT_SELECTION',
@@ -23,7 +12,7 @@ export enum Stage {
 }
 
 export interface StageConfig {
-  id: Stage;
+  id: OnboardingStage;
   name: string;
   progress: number;
   narrative: string | ((name: string) => string);
@@ -49,4 +38,13 @@ export enum AvatarState {
   LISTENING = 'LISTENING',
   THINKING = 'THINKING',
   SPEAKING = 'SPEAKING',
+}
+
+// FIX: Added a global JSX declaration for the 'dotlottie-wc' custom element to resolve TypeScript errors.
+declare global {
+    namespace JSX {
+        interface IntrinsicElements {
+            'dotlottie-wc': any;
+        }
+    }
 }
